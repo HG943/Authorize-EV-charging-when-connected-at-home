@@ -12,11 +12,13 @@ value can be changed.
 
 ### Auto-authorize
 
-Both the car and the charger are cloud integrations, and either one can report
-the plug-in first. So the blueprint triggers when **either** side changes:
+The car's connection status, the car's location and the charger status all
+come from cloud services, and they can update in any order. So the blueprint
+triggers when **any** of them changes:
 
-- the car's charging connection sensor becomes `connected`, or
-- the Zaptec charger status becomes `connected_requesting`.
+- the car's charging connection sensor becomes `connected`,
+- the Zaptec charger status becomes `connected_requesting`, or
+- the car's location tracker becomes `home`.
 
 It then presses the authorize button only if **all** of these are true:
 
@@ -35,7 +37,9 @@ Assistant restart or integration reload won't trigger it.
 
 If the car's charging connection sensor goes to `fault` and stays there for
 the confirmation time (30 seconds by default) while the car is at home, the
-blueprint:
+blueprint does the following. The same check also runs when the car's
+location changes to `home`, so a fault isn't missed if the location update
+arrives late.
 
 - sends a high-priority notification to your phone (`ttl: 0`,
   `priority: high`, so Android delivers it right away even in Doze), and
@@ -79,8 +83,9 @@ For the Volvo connection sensor, the possible states are `connected`,
 ## Limitations
 
 - **Car location can be stale.** The Volvo tracker uses the car's last
-  reported GPS position. If the car went to sleep before reporting that it's
-  home, the home condition fails and charging isn't authorized.
+  reported GPS position. A late update is handled, because the location
+  change re-runs the check. But if the car never reports that it's home (for
+  example, it went to sleep first), charging isn't authorized.
 - **Cloud dependency.** Both integrations and the authorize button rely on
   the Volvo and Zaptec cloud services. If either one is down or slow, the
   authorization can be delayed or missed.
