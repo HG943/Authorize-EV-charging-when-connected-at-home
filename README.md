@@ -49,6 +49,39 @@ arrives late.
 
 Both messages include the Zaptec charger status at the time of the fault.
 
+### Charging watchdog
+
+A Zaptec cloud outage or a lost LTE connection on the charger doesn't show up
+as a car fault. The car reports `connected` as normal, but the charger never
+reaches `connected_requesting` (or the authorize call fails), so charging
+silently never starts.
+
+The watchdog catches this. Once the car has been `connected` at home for the
+watchdog delay (5 minutes by default), it checks the charger status. If the
+charger is still in one of the alert states, it sends the same kind of
+high-priority phone notification and creates a persistent notification
+(`ev_charging_not_started`).
+
+Default alert states:
+
+| Raw state | Swedish UI label | Meaning here |
+|---|---|---|
+| `connected_requesting` | Väntar | Car plugged in, never authorized |
+| `disconnected` | Frånkopplad | Charger doesn't see the car (often a stale value from a cloud or LTE outage) |
+| `unavailable` / `unknown` | Otillgänglig | No contact with the charger |
+
+`connected_charging` (Laddar) and `connected_finished` (Laddning klar) never
+trigger an alert.
+
+The phone alert goes through the companion app's push service, not Zaptec, so
+it still arrives during a Zaptec or charger LTE outage. It won't arrive if
+your home internet connection is down.
+
+**Scheduled or load-balanced charging:** Zaptec also shows
+`connected_requesting` (Väntar) when the charger is authorized but waiting for
+power. If you deliberately delay charging, remove `connected_requesting` from
+the alert states or set a longer delay, otherwise you'll get false alerts.
+
 ## Installation
 
 1. Copy `auto_authorize_ev_charger.yaml` to
@@ -73,6 +106,8 @@ Both messages include the Zaptec charger status at the time of the fault.
 | Charger Authorize Button | `button.zap_1_auktorisera_laddning` | Zaptec authorize button. |
 | Notification Action | *(required)* | Notify action for fault alerts, e.g. `notify.mobile_app_your_phone`. |
 | Fault Confirmation Time | 30 seconds | How long the fault state must last before you're alerted. |
+| Charging Watchdog Delay | 5 minutes | How long the car must be plugged in at home before the watchdog checks the charger. |
+| Charging Watchdog Alert States | `connected_requesting`, `disconnected`, `unavailable`, `unknown` | Charger states that mean charging wasn't authorized. |
 
 State values must match the **raw** states exactly, not the translated text
 shown in the UI. Check them under **Developer tools → States**.
@@ -88,9 +123,15 @@ For the Volvo connection sensor, the possible states are `connected`,
   example, it went to sleep first), charging isn't authorized.
 - **Cloud dependency.** Both integrations and the authorize button rely on
   the Volvo and Zaptec cloud services. If either one is down or slow, the
-  authorization can be delayed or missed.
-- **No retry.** The button is pressed once. If the cloud call fails silently,
-  the charger stays in `connected_requesting`.
+  authorization can be delayed or missed. The watchdog alerts you when that
+  happens, but it can't fix it.
+- **No retry.** The button is pressed once. If the cloud call fails, the
+  charger stays in `connected_requesting` and the watchdog alerts you.
+- **The watchdog depends on the car's cloud too.** It's triggered by the
+  car's connection sensor, so if the Volvo cloud is down at the same time,
+  you won't get a watchdog alert.
+- **Persistent notifications stay** until you dismiss them, even after
+  charging starts.
 - **Mode `single`.** Triggers that fire while a run is already in progress
   are dropped silently (`max_exceeded: silent`). This is expected, because
   both sides often report the plug-in at almost the same time.
