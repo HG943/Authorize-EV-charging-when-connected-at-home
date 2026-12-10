@@ -1,0 +1,141 @@
+blueprint:
+  name: Auto-Authorize EV Charger at Home
+  description: >-
+    Automatically presses the charger authorize button when your specific EV
+    is plugged in at home and the Zaptec Go confirms connection. Also sends a
+    notification if the car reports a charging connection fault while at home.
+  domain: automation
+  input:
+    car_connection_sensor:
+      name: EV Charging Connection Sensor
+      description: Sensor indicating when the vehicle detects a charging cable.
+      default: sensor.volvo_ex40_status_for_laddningsanslutning
+      selector:
+        entity:
+          domain: sensor
+    car_connected_state:
+      name: EV Connected State Value
+      description: Exact raw state when the car is plugged in (check Developer Tools -> States).
+      default: connected
+      selector:
+        text:
+    car_fault_state:
+      name: EV Fault State Value
+      description: Exact raw state when the car reports a charging connection fault.
+      default: fault
+      selector:
+        text:
+    car_location_tracker:
+      name: EV Location Device Tracker
+      description: Device tracker verifying the vehicle is at home.
+      default: device_tracker.volvo_ex40_plats
+      selector:
+        entity:
+          domain: device_tracker
+    home_zone:
+      name: Home Zone State
+      description: State value indicating the vehicle is at home.
+      default: home
+      selector:
+        text:
+    charger_mode_sensor:
+      name: Zaptec Charger Mode Sensor
+      description: Sensor showing the Zaptec Go status.
+      default: sensor.zap_1_laddstatus
+      selector:
+        entity:
+          domain: sensor
+    charger_connected_state:
+      name: Charger Connected State Value
+      description: Exact raw state when the Zaptec Go is connected and waiting for authorization.
+      default: connected_requesting
+      selector:
+        text:
+    authorize_button:
+      name: Charger Authorize Button
+      description: The button entity that authorizes charging on your Zaptec Go.
+      default: button.zap_1_auktorisera_laddning
+      selector:
+        entity:
+          domain: button
+    notify_action:
+      name: Notification Action
+      description: >-
+        Notify action used for fault alerts, e.g. notify.mobile_app_your_phone
+        (check Developer Tools -> Actions).
+      selector:
+        text:
+    fault_delay:
+      name: Fault Confirmation Time
+      description: How long the fault state must persist before notifying, to skip brief glitches.
+      default:
+        seconds: 30
+      selector:
+        duration:
+
+mode: single
+max_exceeded: silent
+
+variables:
+  charger_entity: !input charger_mode_sensor
+
+triggers:
+  - trigger: state
+    id: car_connected
+    entity_id: !input car_connection_sensor
+    to: !input car_connected_state
+    not_from: [unavailable, unknown]
+  - trigger: state
+    id: charger_requesting
+    entity_id: !input charger_mode_sensor
+    to: !input charger_connected_state
+    not_from: [unavailable, unknown]
+  - trigger: state
+    id: car_fault
+    entity_id: !input car_connection_sensor
+    to: !input car_fault_state
+    not_from: [unavailable, unknown]
+    for: !input fault_delay
+
+conditions:
+  - condition: state
+    entity_id: !input car_location_tracker
+    state: !input home_zone
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: [car_connected, charger_requesting]
+          - condition: state
+            entity_id: !input car_connection_sensor
+            state: !input car_connected_state
+          - condition: state
+            entity_id: !input charger_mode_sensor
+            state: !input charger_connected_state
+        sequence:
+          - action: button.press
+            target:
+              entity_id: !input authorize_button
+      - conditions:
+          - condition: trigger
+            id: car_fault
+        sequence:
+          - action: !input notify_action
+            data:
+              title: EV charging fault
+              message: >-
+                The car reports a charging connection fault at home.
+                Charger status: {{ states(charger_entity) }}.
+              data:
+                ttl: 0
+                priority: high
+          - action: persistent_notification.create
+            data:
+              notification_id: ev_charging_fault
+              title: EV charging fault
+              message: >-
+                The car reported a charging connection fault at home at
+                {{ now().strftime('%Y-%m-%d %H:%M') }}.
+                Charger status: {{ states(charger_entity) }}.
+    default: []
