@@ -147,8 +147,3 @@ actions:
                 {{ now().strftime('%Y-%m-%d %H:%M') }}.
                 Charger status: {{ states(charger_entity) }}.
     default: []
-              message: >-
-                The car reported a charging connection fault at home at
-                {{ now().strftime('%Y-%m-%d %H:%M') }}.
-                Charger status: {{ states(charger_entity) }}.
-    default: []
