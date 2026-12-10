@@ -72,6 +72,37 @@ blueprint:
         seconds: 30
       selector:
         duration:
+    watchdog_delay:
+      name: Charging Watchdog Delay
+      description: >-
+        How long the car must have been plugged in at home before checking
+        that the charger actually got authorized.
+      default:
+        minutes: 5
+      selector:
+        duration:
+    watchdog_states:
+      name: Charging Watchdog Alert States
+      description: >-
+        Raw charger states that mean charging was NOT authorized once the
+        watchdog delay has passed. If you delay charging on purpose
+        (scheduling, load balancing) and the charger shows
+        connected_requesting while waiting, remove that state here or use a
+        longer delay.
+      default:
+        - connected_requesting
+        - disconnected
+        - unavailable
+        - unknown
+      selector:
+        select:
+          multiple: true
+          custom_value: true
+          options:
+            - connected_requesting
+            - disconnected
+            - unavailable
+            - unknown
 
 mode: single
 max_exceeded: silent
@@ -101,6 +132,12 @@ triggers:
     entity_id: !input car_location_tracker
     to: !input home_zone
     not_from: [unavailable, unknown]
+  - trigger: state
+    id: watchdog
+    entity_id: !input car_connection_sensor
+    to: !input car_connected_state
+    not_from: [unavailable, unknown]
+    for: !input watchdog_delay
 
 conditions:
   - condition: state
@@ -145,5 +182,33 @@ actions:
               message: >-
                 The car reported a charging connection fault at home at
                 {{ now().strftime('%Y-%m-%d %H:%M') }}.
+                Charger status: {{ states(charger_entity) }}.
+      - conditions:
+          - condition: trigger
+            id: watchdog
+          - condition: state
+            entity_id: !input car_connection_sensor
+            state: !input car_connected_state
+          - condition: state
+            entity_id: !input charger_mode_sensor
+            state: !input watchdog_states
+        sequence:
+          - action: !input notify_action
+            data:
+              title: EV charging not started
+              message: >-
+                The car is plugged in at home, but the charger hasn't been
+                authorized. Charger status: {{ states(charger_entity) }}.
+              data:
+                ttl: 0
+                priority: high
+          - action: persistent_notification.create
+            data:
+              notification_id: ev_charging_not_started
+              title: EV charging not started
+              message: >-
+                The car was plugged in at home, but by
+                {{ now().strftime('%Y-%m-%d %H:%M') }} the charger still
+                hadn't been authorized.
                 Charger status: {{ states(charger_entity) }}.
     default: []
